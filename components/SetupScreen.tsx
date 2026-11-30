@@ -8,12 +8,13 @@ export function SetupScreen() {
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.card}>
         <Text style={styles.eyebrow}>MEETBUDY SETUP</Text>
-        <Text style={styles.title}>Add your Clerk key</Text>
+        <Text style={styles.title}>Connect your project</Text>
         <Text style={styles.body}>
-          Copy .env.example to .env and add the Clerk publishable key from your Clerk dashboard.
-          Then restart Expo.
+          MeetBudy needs Clerk for sign-in and Supabase for developer profiles. Connect both integrations in Vercel, or add the public keys to your local Expo environment and restart the app.
         </Text>
         <Text style={styles.code}>EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY</Text>
+        <Text style={styles.code}>EXPO_PUBLIC_SUPABASE_URL</Text>
+        <Text style={styles.code}>EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY</Text>
       </View>
     </SafeAreaView>
   );
