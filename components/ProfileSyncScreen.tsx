@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import useSWR from 'swr';
 
 import { DiscoverScreen } from '@/components/DiscoverScreen';
+import { NetworkScreen } from '@/components/NetworkScreen';
 import { OnboardingScreen } from '@/components/OnboardingScreen';
 import { palette } from '@/constants/palette';
 import { createMeetBudySupabase } from '@/lib/supabase';
@@ -34,6 +35,7 @@ export function ProfileSyncScreen() {
   const { signOut } = useClerk();
   const supabase = useMemo(() => createMeetBudySupabase(getToken), [getToken]);
   const [editing, setEditing] = useState(false);
+  const [activeTab, setActiveTab] = useState<'discover' | 'network'>('discover');
   const { data: profile, error, isLoading, mutate } = useSWR<Profile | null>(
     supabase && userId ? `profile:${userId}` : null,
     async () => {
@@ -107,12 +109,26 @@ export function ProfileSyncScreen() {
 
   return (
     <View style={styles.appPage}>
-      <DiscoverScreen
-        userId={userId ?? ''}
-        profile={{ city: profile.city ?? '', country_code: profile.country_code ?? '', skills: profile.skills ?? [], looking_for: profile.looking_for ?? [] }}
-        supabase={supabase}
-        onEditProfile={() => setEditing(true)}
-      />
+      <View style={styles.screen}>
+        {activeTab === 'discover' ? (
+          <DiscoverScreen
+            userId={userId ?? ''}
+            profile={{ city: profile.city ?? '', country_code: profile.country_code ?? '', skills: profile.skills ?? [], looking_for: profile.looking_for ?? [] }}
+            supabase={supabase}
+            onEditProfile={() => setEditing(true)}
+          />
+        ) : <NetworkScreen userId={userId ?? ''} supabase={supabase} />}
+      </View>
+      <View style={styles.tabBar} accessibilityRole="tablist">
+        <Pressable accessibilityRole="tab" accessibilityState={{ selected: activeTab === 'discover' }} onPress={() => setActiveTab('discover')} style={styles.tabButton}>
+          <Text style={[styles.tabIcon, activeTab === 'discover' && styles.tabActive]}>⌕</Text>
+          <Text style={[styles.tabLabel, activeTab === 'discover' && styles.tabActive]}>Discover</Text>
+        </Pressable>
+        <Pressable accessibilityRole="tab" accessibilityState={{ selected: activeTab === 'network' }} onPress={() => setActiveTab('network')} style={styles.tabButton}>
+          <Text style={[styles.tabIcon, activeTab === 'network' && styles.tabActive]}>◎</Text>
+          <Text style={[styles.tabLabel, activeTab === 'network' && styles.tabActive]}>Buddies</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -132,6 +148,12 @@ function SetupNotice({ onSignOut }: { onSignOut: () => void }) {
 
 const styles = StyleSheet.create({
   appPage: { flex: 1, backgroundColor: palette.background },
+  screen: { flex: 1 },
+  tabBar: { minHeight: 66, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingBottom: 5, borderTopWidth: 1, borderTopColor: palette.border, backgroundColor: palette.surface },
+  tabButton: { minWidth: 110, minHeight: 52, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  tabIcon: { color: palette.muted, fontSize: 18, lineHeight: 22, fontWeight: '700' },
+  tabLabel: { color: palette.muted, fontSize: 11, fontWeight: '700' },
+  tabActive: { color: palette.accent },
   loadingPage: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 13, backgroundColor: palette.background },
   loadingText: { color: palette.muted, fontSize: 14 },
   errorPage: { flex: 1, padding: 22, justifyContent: 'center', backgroundColor: palette.background },

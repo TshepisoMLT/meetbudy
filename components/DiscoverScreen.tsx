@@ -14,6 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import useSWR from 'swr';
 
 import { palette } from '@/constants/palette';
+import { getConnectionState } from '@/lib/connection-state';
 
 type Profile = {
   id: string;
@@ -65,7 +66,34 @@ export function DiscoverScreen({
   const [filter, setFilter] = useState<DiscoveryFilter>('for-you');
   const [selectedSkill, setSelectedSkill] = useState('');
   const [selectedExperience, setSelectedExperience] = useState('');
+  const [connectionBusyId, setConnectionBusyId] = useState('');
+  const [connectionError, setConnectionError] = useState('');
   const deferredSearch = useDeferredValue(search.trim().toLowerCase());
+  const { data: connections, mutate: mutateConnections } = useSWR(
+    `discover-connections:${userId}`,
+    async () => {
+      const [requestsResult, buddiesResult] = await Promise.all([
+        supabase.from('buddy_requests').select('id, sender_id, receiver_id, status').in('status', ['pending', 'accepted']),
+        supabase.from('buddies').select('user_a, user_b'),
+      ]);
+      if (requestsResult.error) throw requestsResult.error;
+      if (buddiesResult.error) throw buddiesResult.error;
+      return { requests: requestsResult.data ?? [], buddies: buddiesResult.data ?? [] };
+    },
+    { revalidateOnFocus: true, shouldRetryOnError: false },
+  );
+
+  async function connectWith(candidate: Profile) {
+    setConnectionBusyId(candidate.id);
+    setConnectionError('');
+    const incoming = connections?.requests.find((request) => request.sender_id === candidate.id && request.receiver_id === userId && request.status === 'pending');
+    const result = incoming
+      ? await supabase.from('buddy_requests').update({ status: 'accepted', responded_at: new Date().toISOString() }).eq('id', incoming.id).eq('status', 'pending')
+      : await supabase.from('buddy_requests').insert({ sender_id: userId, receiver_id: candidate.id, note: '' });
+    if (result.error) setConnectionError(result.error.message);
+    else await mutateConnections();
+    setConnectionBusyId('');
+  }
   const goalMatch = profile.looking_for.includes('mentor') ? 'mentee' : 'mentor';
   const { data, error, isLoading, mutate } = useSWR<Profile[]>(
     `discover:${userId}:${deferredSearch}:${filter}:${selectedSkill}:${selectedExperience}`,
@@ -173,7 +201,17 @@ export function DiscoverScreen({
           </View>
         ) : (
           <View style={styles.cards}>
-            {profiles.map((candidate) => <DeveloperCard key={candidate.id} candidate={candidate} currentProfile={profile} />)}
+            {connectionError ? <Text accessibilityRole="alert" style={styles.connectionError}>{connectionError}</Text> : null}
+            {profiles.map((candidate) => {
+              const state = getConnectionState(
+                userId,
+                candidate.id,
+                connections?.requests ?? [],
+                (connections?.buddies ?? []).map((buddy) => buddy.user_a === userId ? buddy.user_b : buddy.user_a),
+              );
+              const connectionLabel = state === 'buddies' ? 'Buddies' : state === 'requested' ? 'Requested' : state === 'incoming' ? 'Accept request' : 'Send Buddy request';
+              return <DeveloperCard key={candidate.id} candidate={candidate} currentProfile={profile} connectionLabel={connectionLabel} connectionBusy={connectionBusyId === candidate.id} onConnect={() => void connectWith(candidate)} />;
+            })}
           </View>
         )}
         <View style={styles.footerNote}><Text style={styles.footerText}>City-level location only · Your exact location is never shared</Text></View>
@@ -190,7 +228,7 @@ function FilterChip({ label, selected, onPress }: { label: string; selected: boo
   );
 }
 
-function DeveloperCard({ candidate, currentProfile }: { candidate: Profile; currentProfile: CurrentProfile }) {
+function DeveloperCard({ candidate, currentProfile, connectionLabel, connectionBusy, onConnect }: { candidate: Profile; currentProfile: CurrentProfile; connectionLabel: string; connectionBusy: boolean; onConnect: () => void }) {
   const sharedSkills = candidate.skills.filter((skill) => currentProfile.skills.includes(skill));
   const isSameCity = candidate.city.toLowerCase() === currentProfile.city.toLowerCase() && candidate.country_code === currentProfile.country_code;
 
@@ -227,6 +265,9 @@ function DeveloperCard({ candidate, currentProfile }: { candidate: Profile; curr
         <Text style={styles.goalsText} numberOfLines={1}>Open to {candidate.looking_for.slice(0, 2).join(' · ')}</Text>
         {sharedSkills.length ? <Text style={styles.sharedText}>{sharedSkills.length} shared {sharedSkills.length === 1 ? 'skill' : 'skills'}</Text> : null}
       </View>
+      <Pressable accessibilityRole="button" disabled={connectionBusy || connectionLabel === 'Buddies' || connectionLabel === 'Requested'} onPress={onConnect} style={[styles.connectButton, (connectionBusy || connectionLabel === 'Buddies' || connectionLabel === 'Requested') && styles.connectButtonQuiet]}>
+        {connectionBusy ? <ActivityIndicator color={palette.accent} /> : <Text style={[styles.connectButtonLabel, (connectionLabel === 'Buddies' || connectionLabel === 'Requested') && styles.connectButtonLabelQuiet]}>{connectionLabel}</Text>}
+      </Pressable>
     </View>
   );
 }
@@ -304,6 +345,11 @@ const styles = StyleSheet.create({
   cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 13, paddingTop: 11, borderTopWidth: 1, borderTopColor: palette.border },
   goalsText: { flex: 1, color: palette.muted, fontSize: 11 },
   sharedText: { color: palette.accent, fontSize: 10, fontWeight: '800' },
+  connectButton: { minHeight: 46, alignItems: 'center', justifyContent: 'center', marginTop: 12, borderRadius: 13, backgroundColor: palette.accent },
+  connectButtonQuiet: { backgroundColor: palette.accentSoft },
+  connectButtonLabel: { color: palette.surface, fontSize: 12, fontWeight: '800' },
+  connectButtonLabelQuiet: { color: palette.accent },
+  connectionError: { color: palette.error, fontSize: 12, marginBottom: 8 },
   stateCard: { minHeight: 190, padding: 22, alignItems: 'center', justifyContent: 'center', gap: 12, borderRadius: 18, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface },
   stateIcon: { width: 35, height: 35, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: palette.accentSoft },
   stateIconText: { color: palette.accent, fontSize: 18, fontWeight: '800' },
