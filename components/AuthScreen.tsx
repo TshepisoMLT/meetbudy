@@ -40,10 +40,75 @@ export function AuthScreen() {
   const [password, setPassword] = useState('');
   const [verificationCode, setVerificationCode] = useState('');
   const [needsVerification, setNeedsVerification] = useState(false);
+  const [resetStep, setResetStep] = useState<'request' | 'verify' | null>(null);
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const isLoaded = signInLoaded && signUpLoaded;
+
+  async function sendResetCode() {
+    if (!signInLoaded || !signIn || busy || !email.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await signIn.create({ strategy: 'reset_password_email_code', identifier: email.trim() });
+      setResetStep('verify');
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function completeReset() {
+    if (!signInLoaded || !signIn || busy || !resetCode.trim() || newPassword.length === 0) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await signIn.attemptFirstFactor({
+        strategy: 'reset_password_email_code',
+        code: resetCode.trim(),
+        password: newPassword,
+      });
+      if (result.status === 'complete' && result.createdSessionId) {
+        await setSignInActive({ session: result.createdSessionId });
+      } else {
+        setError('Password reset needs another step. Please try again.');
+      }
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function exitReset() {
+    setResetStep(null);
+    setResetCode('');
+    setNewPassword('');
+    setError('');
+  }
+
+  const heading = resetStep
+    ? 'Reset your password'
+    : needsVerification
+      ? 'Check your inbox'
+      : mode === 'sign-up'
+        ? 'Find your people in tech.'
+        : 'Welcome back.';
+
+  const subheading =
+    resetStep === 'request'
+      ? 'Enter your account email and we will send you a reset code.'
+      : resetStep === 'verify'
+        ? `Enter the code we sent to ${email.trim()} and choose a new password.`
+        : needsVerification
+          ? `Enter the verification code we sent to ${email.trim()}.`
+          : mode === 'sign-up'
+            ? 'Meet collaborators, mentors, co-founders and dev friends.'
+            : 'Sign in to pick up where you left off.';
 
   async function submitCredentials() {
     if (!isLoaded || busy) return;
@@ -142,24 +207,81 @@ export function AuthScreen() {
 
           <View style={styles.intro}>
             <Text style={styles.eyebrow}>GOOD PEOPLE BUILD TOGETHER</Text>
-            <Text style={styles.title}>
-              {needsVerification
-                ? 'Check your inbox'
-                : mode === 'sign-up'
-                  ? 'Find your people in tech.'
-                  : 'Welcome back.'}
-            </Text>
-            <Text style={styles.subtitle}>
-              {needsVerification
-                ? `Enter the verification code we sent to ${email.trim()}.`
-                : mode === 'sign-up'
-                  ? 'Meet collaborators, mentors, co-founders and dev friends.'
-                  : 'Sign in to pick up where you left off.'}
-            </Text>
+            <Text style={styles.title}>{heading}</Text>
+            <Text style={styles.subtitle}>{subheading}</Text>
           </View>
 
           <View style={styles.form}>
-            {needsVerification ? (
+            {resetStep === 'request' ? (
+              <>
+                <Text style={styles.label}>Email</Text>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  style={styles.input}
+                  placeholder="you@example.com"
+                  placeholderTextColor={palette.faint}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  textContentType="emailAddress"
+                  returnKeyType="send"
+                  onSubmitEditing={sendResetCode}
+                />
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+                <ActionButton
+                  title="Send reset code"
+                  busy={busy}
+                  disabled={!isLoaded || !email.trim()}
+                  onPress={sendResetCode}
+                />
+                <Pressable disabled={busy} onPress={exitReset} style={styles.textButton}>
+                  <Text style={styles.textButtonLabel}>Back to sign in</Text>
+                </Pressable>
+              </>
+            ) : resetStep === 'verify' ? (
+              <>
+                <Text style={styles.label}>Reset code</Text>
+                <TextInput
+                  value={resetCode}
+                  onChangeText={setResetCode}
+                  style={styles.input}
+                  placeholder="Enter code"
+                  placeholderTextColor={palette.faint}
+                  keyboardType="number-pad"
+                  autoComplete="one-time-code"
+                  textContentType="oneTimeCode"
+                  returnKeyType="next"
+                />
+                <Text style={styles.label}>New password</Text>
+                <TextInput
+                  value={newPassword}
+                  onChangeText={setNewPassword}
+                  style={styles.input}
+                  placeholder="At least 8 characters"
+                  placeholderTextColor={palette.faint}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoComplete="new-password"
+                  textContentType="newPassword"
+                  returnKeyType="done"
+                  onSubmitEditing={completeReset}
+                />
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+                <ActionButton
+                  title="Set new password"
+                  busy={busy}
+                  disabled={!isLoaded || !resetCode.trim() || newPassword.length === 0}
+                  onPress={completeReset}
+                />
+                <Pressable disabled={busy} onPress={sendResetCode} style={styles.textButton}>
+                  <Text style={styles.textButtonLabel}>Send a new code</Text>
+                </Pressable>
+                <Pressable disabled={busy} onPress={exitReset} style={styles.textButton}>
+                  <Text style={styles.textButtonLabel}>Back to sign in</Text>
+                </Pressable>
+              </>
+            ) : needsVerification ? (
               <>
                 <Text style={styles.label}>Email verification code</Text>
                 <TextInput
@@ -231,6 +353,19 @@ export function AuthScreen() {
                   disabled={!isLoaded || !email.trim() || password.length === 0}
                   onPress={submitCredentials}
                 />
+
+                {mode === 'sign-in' ? (
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => {
+                      setError('');
+                      setResetStep('request');
+                    }}
+                    style={styles.textButton}
+                  >
+                    <Text style={styles.textButtonLabel}>Forgot password?</Text>
+                  </Pressable>
+                ) : null}
 
                 <View style={styles.switchRow}>
                   <Text style={styles.switchPrompt}>
